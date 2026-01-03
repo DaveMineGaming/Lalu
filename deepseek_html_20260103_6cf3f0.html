@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>Love Quest</title>
+<style>
+*{box-sizing:border-box;touch-action:none;-webkit-user-select:none}
+body{margin:0;overflow:hidden;background:#000;font-family:sans-serif;color:#fff}
+canvas{display:block}
+#ui{
+ position:absolute;top:10px;width:100%;
+ display:flex;justify-content:center;gap:10px;
+ z-index:100;pointer-events:none
+}
+.stat{
+ background:rgba(0,0,0,.7);
+ padding:6px 14px;border-radius:20px;
+ border:2px solid #ff4d6d;font-weight:bold
+}
+#controls{
+ position:absolute;bottom:20px;width:100%;
+ display:flex;justify-content:space-between;
+ padding:0 30px
+}
+.btn{
+ width:75px;height:75px;border-radius:50%;
+ background:rgba(0,0,0,.6);
+ border:3px solid #fff;color:white;
+ font-size:30px;
+ display:flex;align-items:center;justify-content:center;
+ cursor:pointer;user-select:none;
+ transition:transform 0.1s, background 0.2s;
+}
+.btn:active{transform:scale(0.9)}
+#shoot{background:#ff4d6d;border:none;box-shadow:0 0 20px #ff4d6d}
+#overlay{
+ position:fixed;inset:0;
+ background:radial-gradient(circle at center, #1a050d 0%, #000 100%);
+ display:flex;flex-direction:column;
+ justify-content:center;align-items:center;
+ z-index:1000;text-align:center;
+ padding:20px;
+}
+#dare-container {
+ display:none;
+ flex-direction:column;
+ align-items:center;
+ gap:25px;
+ margin-top:30px;
+ max-width:500px;
+}
+.dare-btn {
+ padding:18px 40px;
+ border-radius:50px;
+ border:none;
+ background:linear-gradient(45deg, #ff4d6d, #ff8fa3);
+ color:white;
+ font-size:22px;
+ font-weight:bold;
+ cursor:pointer;
+ transition:all 0.3s;
+ width:100%;
+ max-width:300px;
+ box-shadow:0 5px 15px rgba(255,77,109,0.4);
+}
+.dare-btn:hover {
+ transform:translateY(-3px);
+ box-shadow:0 8px 20px rgba(255,77,109,0.6);
+}
+.dare-btn.hidden {
+ opacity:0;
+ filter:blur(5px);
+ pointer-events:none;
+}
+.reveal-btn {
+ padding:15px 30px;
+ border-radius:50px;
+ border:2px solid #ff4d6d;
+ background:transparent;
+ color:#ff4d6d;
+ font-size:18px;
+ font-weight:bold;
+ cursor:pointer;
+ margin-top:20px;
+ transition:all 0.3s;
+}
+.reveal-btn:hover {
+ background:rgba(255,77,109,0.1);
+}
+button{
+ padding:15px 45px;border-radius:50px;
+ border:none;background:linear-gradient(45deg, #ff4d6d, #ff8fa3);
+ color:white;font-size:22px;font-weight:bold;
+ cursor:pointer;
+ transition:transform 0.2s, box-shadow 0.2s;
+}
+button:hover{transform:translateY(-2px);box-shadow:0 5px 15px rgba(255,77,109,0.4)}
+.heart{color:#ff4d6d}
+</style>
+</head>
+
+<body>
+
+<div id="overlay">
+ <h1 style="color:#ff4d6d;font-size:42px;margin:0">LOVE QUEST</h1>
+ <p id="over-msg" style="font-size:20px;margin:20px 0 30px 0">A Special Surprise <span class="heart">💖</span></p>
+ <button onclick="startGame()">START</button>
+ 
+ <div id="dare-container">
+   <h2 style="color:#ff8fa3;font-size:32px">Choose Your Dare!</h2>
+   <p style="color:#ccc;font-size:18px;margin-bottom:20px">You've completed the quest! Now pick one:</p>
+   
+   <button class="dare-btn hidden" onclick="selectDare(1)">💃 Dance For Me</button>
+   <button class="dare-btn hidden" onclick="selectDare(2)">🎤 Sing For Me</button>
+   
+   <button class="reveal-btn" onclick="revealDares()">Reveal Hidden Dares</button>
+   
+   <p id="dare-result" style="font-size:20px;margin-top:20px;min-height:30px"></p>
+ </div>
+</div>
+
+<div id="ui">
+ <div class="stat">LVL <span id="lvl">1</span></div>
+ <div class="stat">HP <span id="hp-ui">100</span>%</div>
+ <div class="stat">COINS <span id="pts">0</span></div>
+</div>
+
+<canvas id="c"></canvas>
+
+<div id="controls">
+ <div style="display:flex;gap:15px">
+  <div class="btn" id="l-btn">◀</div>
+  <div class="btn" id="r-btn">▶</div>
+ </div>
+ <div style="display:flex;gap:15px">
+  <div class="btn" id="shoot">☄️</div>
+  <div class="btn" id="j-btn">▲</div>
+ </div>
+</div>
+
+<script>
+/* ================= BASIC ================= */
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+/* ================= AUDIO ================= */
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function sound(f, d = 0.1, t = "sine") {
+ if (audioCtx.state === "suspended") return;
+ const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+ o.type = t; o.frequency.value = f;
+ o.connect(g); g.connect(audioCtx.destination);
+ g.gain.value = 0.12; o.start();
+ g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d);
+ o.stop(audioCtx.currentTime + d);
+}
+
+/* ================= IMAGES ================= */
+const playerImg = new Image();
+playerImg.src = "https://lh3.googleusercontent.com/d/1YIwlQwO4eMrMFRl67-sQV7zpuNOv2UTc";
+const bossImg = new Image();
+bossImg.src = "https://lh3.googleusercontent.com/d/1DedHHIjhzvgXwbWK32eeIHZlBQ4m0Lea";
+const coinImg = new Image();
+coinImg.src = "https://lh3.googleusercontent.com/d/1w1hSyyYp5-a0TQgh_lFrnzZHsPmg3ILU";
+
+/* ================= LEVEL DATA ================= */
+const LEVELS = [
+ { bg: "#1a050d", enemyHp: 3, name: "Romantic Meadow" },
+ { bg: "#05101a", enemyHp: 4, name: "Starry Night" },
+ { bg: "#0a1a05", enemyHp: 5, name: "Enchanted Forest" },
+ { bg: "#16051a", enemyHp: 6, boss: true, name: "Heart Castle" }
+];
+
+let currentLevel = 1;
+let isPlaying = false;
+let camX = 0;
+let enemyAnimTime = 0;
+
+/* ================= PLAYER ================= */
+let p = { x: 100, y: 100, w: 60, h: 80, vx: 0, vy: 0, hp: 100, dir: 1, grounded: false, invul: 0, score: 0 };
+
+/* ================= WORLD ================= */
+let world = { platforms: [], enemies: [], coins: [], projectiles: [], hearts: [] };
+let boss = null;
+
+/* ================= UI ================= */
+const lvlUI = document.getElementById("lvl");
+const hpUI = document.getElementById("hp-ui");
+const ptsUI = document.getElementById("pts");
+const overlay = document.getElementById("overlay");
+const overMsg = document.getElementById("over-msg");
+const dareContainer = document.getElementById("dare-container");
+const dareResult = document.getElementById("dare-result");
+
+/* ================= INIT LEVEL ================= */
+function initLevel() {
+ world = { platforms: [], enemies: [], coins: [], projectiles: [], hearts: [] };
+ camX = 0;
+ p.x = 100; p.y = 100; p.vx = 0; p.vy = 0; p.hp = 100;
+ hpUI.innerText = 100; ptsUI.innerText = p.score; lvlUI.innerText = currentLevel;
+
+ const cfg = LEVELS[currentLevel - 1];
+ document.body.style.background = cfg.bg;
+
+ for (let i = 0; i < 25; i++) {
+  let px = i * 420;
+  let py = canvas.height - 180 - Math.sin(i * 0.7) * 120;
+  world.platforms.push({ x: px, y: py, w: 320, h: 40, animOffset: Math.random() * Math.PI * 2 });
+
+  if (i > 1) {
+   if (i % 3 === 0) {
+    world.enemies.push({
+     x: px + 80, y: py - 65, w: 40, h: 60,
+     hp: cfg.enemyHp, maxHp: cfg.enemyHp,
+     dir: 1, startX: px, endX: px + 260,
+     animPhase: Math.random() * Math.PI * 2,
+     floatOffset: Math.random() * Math.PI * 2
+    });
+   }
+   if (i % 2 === 0) {
+    world.coins.push({ x: px + 160, y: py - 160, r: 22, collected: false, glow: 0 });
+   }
+  }
+ }
+
+ if (cfg.boss) {
+  let bp = world.platforms[23];
+  boss = { x: bp.x + 40, y: bp.y - 260, w: 200, h: 260, hp: 25, maxHp: 25, animPhase: 0, pulse: 0 };
+ } else {
+  boss = null;
+ }
+}
+
+/* ================= DAMAGE ================= */
+function takeDamage(amount) {
+ if (p.invul > 0) return;
+ // Reduced damage for easier gameplay
+ p.hp -= Math.max(1, amount * 0.5); // Cut damage by 50%
+ sound(120, 0.2, "square");
+ 
+ // Create damage indicator
+ world.hearts.push({
+  x: p.x + p.w/2,
+  y: p.y,
+  vy: -4,
+  life: 30,
+  text: `-${Math.max(1, amount * 0.5)}`
+ });
+ 
+ if (p.hp <= 0) {
+  isPlaying = false;
+  overlay.style.display = "flex";
+  overMsg.innerHTML = "Game Over <span class='heart'>💔</span>";
+  dareContainer.style.display = "none";
+ }
+ hpUI.innerText = Math.max(0, Math.floor(p.hp));
+ p.invul = 40;
+}
+
+/* ================= INPUT ================= */
+let keys = { l: false, r: false };
+function bind(id, k) {
+ const el = document.getElementById(id);
+ el.ontouchstart = e => {
+  e.preventDefault();
+  if (audioCtx.state !== "running") audioCtx.resume();
+  if (!isPlaying) return;
+  if (k === "j" && p.grounded) { p.vy = -20; sound(500, 0.1); }
+  else if (k === "s") {
+   world.projectiles.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, vx: p.dir * 15, vy: -1, life: 60 });
+   sound(800, 0.05, "triangle");
+  } else keys[k] = true;
+ };
+ el.ontouchend = e => keys[k] = false;
+}
+bind("l-btn", "l"); bind("r-btn", "r"); bind("j-btn", "j"); bind("shoot", "s");
+
+// Keyboard support for desktop
+document.addEventListener("keydown", e => {
+ if (!isPlaying) return;
+ if (e.key === "ArrowLeft") keys.l = true;
+ if (e.key === "ArrowRight") keys.r = true;
+ if (e.key === " " && p.grounded) { p.vy = -20; sound(500, 0.1); }
+ if (e.key === "x") {
+  world.projectiles.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, vx: p.dir * 15, vy: -1, life: 60 });
+  sound(800, 0.05, "triangle");
+ }
+});
+document.addEventListener("keyup", e => {
+ if (e.key === "ArrowLeft") keys.l = false;
+ if (e.key === "ArrowRight") keys.r = false;
+});
+
+/* ================= NEXT LEVEL ================= */
+function nextLevel() {
+ if (currentLevel < LEVELS.length) {
+  currentLevel++;
+  overlay.style.display = "flex";
+  overMsg.innerHTML = `Level ${currentLevel}: ${LEVELS[currentLevel-1].name} <span class="heart">💖</span>`;
+  dareContainer.style.display = "none";
+  setTimeout(() => { overlay.style.display = "none"; initLevel(); isPlaying = true; }, 1500);
+ } else {
+  showWinScreen();
+ }
+}
+
+function showWinScreen() {
+ isPlaying = false;
+ overlay.style.display = "flex";
+ overMsg.innerHTML = `YOU WON LOVE QUEST! <span class="heart">💞</span>`;
+ dareContainer.style.display = "flex";
+ dareResult.innerHTML = "";
+ 
+ // Reset dare buttons to hidden state
+ document.querySelectorAll(".dare-btn").forEach(btn => {
+  btn.classList.add("hidden");
+ });
+}
+
+function revealDares() {
+ const dareButtons = document.querySelectorAll(".dare-btn");
+ dareButtons.forEach((btn, i) => {
+  setTimeout(() => {
+   btn.classList.remove("hidden");
+   btn.style.animation = "none";
+   setTimeout(() => {
+    btn.style.animation = "fadeIn 0.5s forwards";
+   }, 10);
+  }, i * 300);
+ });
+}
+
+function selectDare(dareNum) {
+ if (dareNum === 1) {
+  dareResult.innerHTML = "<span class='heart'>💃</span> You chose: DANCE FOR ME! <span class='heart'>💃</span><br><small>Time to show off your moves!</small>";
+  sound(523, 0.2); // C5
+  setTimeout(() => sound(659, 0.2), 200); // E5
+  setTimeout(() => sound(784, 0.3), 400); // G5
+ } else {
+  dareResult.innerHTML = "<span class='heart'>🎤</span> You chose: SING FOR ME! <span class='heart'>🎤</span><br><small>Let's hear your beautiful voice!</small>";
+  sound(392, 0.2); // G4
+  setTimeout(() => sound(494, 0.2), 200); // B4
+  setTimeout(() => sound(587, 0.3), 400); // D5
+ }
+}
+
+/* ================= UPDATE ================= */
+function update() {
+ if (!isPlaying) return;
+
+ enemyAnimTime += 0.05;
+
+ if (p.y > canvas.height + 300) { takeDamage(999); return; }
+
+ p.vx = keys.l ? -8 : keys.r ? 8 : p.vx * 0.85;
+ if (keys.l) p.dir = -1; if (keys.r) p.dir = 1;
+ p.vy += 0.85; p.x += p.vx; p.y += p.vy;
+ if (p.invul > 0) p.invul--;
+ camX += (p.x - camX - canvas.width / 4) * 0.1;
+
+ p.grounded = false;
+ world.platforms.forEach(pl => {
+  if (p.x + 10 < pl.x + pl.w && p.x + p.w - 10 > pl.x && p.y + p.h > pl.y && p.y + p.h < pl.y + 25) {
+   p.vy = 0; p.y = pl.y - p.h; p.grounded = true;
+  }
+ });
+
+ let collected = 0;
+ world.coins.forEach(c => {
+  if (c.collected) { collected++; return; }
+  if (Math.hypot((p.x + p.w / 2) - c.x, (p.y + p.h / 2) - c.y) < c.r + 30) {
+   c.collected = true; p.score++; ptsUI.innerText = p.score; sound(900, 0.1);
+   // Create floating +1
+   world.hearts.push({
+    x: c.x,
+    y: c.y,
+    vy: -2,
+    life: 40,
+    text: "+1"
+   });
+  }
+ });
+
+ if (collected === world.coins.length && world.coins.length > 0) {
+  isPlaying = false; nextLevel(); return;
+ }
+
+ // Update hearts/floating text
+ for (let i = world.hearts.length - 1; i >= 0; i--) {
+  let h = world.hearts[i];
+  h.y += h.vy;
+  h.vy *= 0.95;
+  h.life--;
+  if (h.life <= 0) world.hearts.splice(i, 1);
+ }
+
+ for (let i = world.projectiles.length - 1; i >= 0; i--) {
+  let pr = world.projectiles[i];
+  pr.x += pr.vx; pr.y += pr.vy; pr.life--;
+  if (pr.life <= 0) world.projectiles.splice(i, 1);
+
+  world.enemies.forEach((en, ei) => {
+   if (Math.abs(pr.x - (en.x + 20)) < 30 && Math.abs(pr.y - (en.y + 30)) < 40) {
+    en.hp--; sound(300, 0.1);
+    world.projectiles.splice(i, 1);
+    if (en.hp <= 0) {
+     world.enemies.splice(ei, 1);
+     // Create enemy defeat effect
+     for (let j = 0; j < 5; j++) {
+      world.hearts.push({
+       x: en.x + en.w/2,
+       y: en.y + en.h/2,
+       vx: (Math.random() - 0.5) * 6,
+       vy: (Math.random() - 0.5) * 6 - 2,
+       life: 30,
+       text: "❤️"
+      });
+     }
+    }
+   }
+  });
+
+  if (boss && Math.abs(pr.x - (boss.x + boss.w / 2)) < 120) {
+   boss.hp--; world.projectiles.splice(i, 1);
+   boss.pulse = 10; // Trigger pulse effect
+   if (boss.hp <= 0) {
+    isPlaying = false;
+    overlay.style.display = "flex";
+    overMsg.innerHTML = "BOSS DEFEATED! <span class='heart'>💖</span>";
+    setTimeout(() => nextLevel(), 1500);
+   }
+  }
+ }
+
+ world.enemies.forEach(en => {
+  const dist = Math.abs(en.x - p.x);
+  if (dist < 200) en.dir = en.x < p.x ? 1 : -1;
+  en.x += en.dir * 3;
+  if (en.x > en.endX || en.x < en.startX) en.dir *= -1;
+  // Update animation phase
+  en.animPhase += 0.1;
+  en.floatOffset += 0.05;
+  if (Math.hypot(en.x - p.x, en.y - p.y) < 45) takeDamage(8); // Reduced from 15 to 8
+ });
+
+ if (boss) {
+  boss.animPhase += 0.02;
+  if (boss.pulse > 0) boss.pulse--;
+ }
+}
+
+/* ================= DRAW ================= */
+function draw() {
+ const cfg = LEVELS[currentLevel - 1];
+ ctx.fillStyle = cfg.bg;
+ ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+ // Animated background stars
+ for (let i = 0; i < 60; i++) {
+  const alpha = 0.3 + 0.2 * Math.sin(Date.now() * 0.001 + i);
+  ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+  const x = (i * 97 + Date.now() * 0.02) % (canvas.width * 1.5);
+  const y = (i * 61) % canvas.height;
+  ctx.fillRect(x, y, 2, 2);
+ }
+
+ ctx.save(); ctx.translate(-camX, 0);
+
+ // Draw platforms with subtle animation
+ world.platforms.forEach(pl => {
+  const floatY = Math.sin(enemyAnimTime + pl.animOffset) * 2;
+  const g = ctx.createLinearGradient(pl.x, pl.y + floatY, pl.x, pl.y + pl.h + floatY);
+  g.addColorStop(0, "#ff6f91");
+  g.addColorStop(1, "#8a1538");
+  ctx.fillStyle = g;
+  ctx.fillRect(pl.x, pl.y + floatY, pl.w, pl.h);
+  
+  // Platform shine effect
+  ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
+  ctx.fillRect(pl.x, pl.y + floatY, pl.w, 5);
+ });
+
+ // Draw coins
+ world.coins.forEach(c => {
+  if (c.collected) return;
+  c.glow += 0.1;
+  const floatY = Math.sin(c.glow * 2) * 8;
+  ctx.save();
+  ctx.shadowColor = "#ffd700";
+  ctx.shadowBlur = 20 + Math.sin(c.glow) * 10;
+  ctx.drawImage(coinImg, c.x - 30, c.y - 30 + floatY, 60, 60);
+  ctx.restore();
+ });
+
+ // Draw enemies with improved animation
+ world.enemies.forEach(en => {
+  const floatY = Math.sin(en.floatOffset) * 6;
+  const bounce = Math.abs(Math.sin(en.animPhase)) * 3;
+  
+  // Enemy body with pulsing effect
+  ctx.fillStyle = "#222";
+  ctx.fillRect(en.x, en.y + floatY - bounce, en.w, en.h);
+  
+  // Enemy "face" with animation
+  ctx.fillStyle = "#ff6b6b";
+  ctx.fillRect(en.x + 10, en.y + 15 + floatY - bounce, 8, 8); // Left eye
+  ctx.fillRect(en.x + en.w - 18, en.y + 15 + floatY - bounce, 8, 8); // Right eye
+  
+  // Mouth that changes with movement
+  const mouthY = en.dir > 0 ? 35 : 38;
+  ctx.fillRect(en.x + 12, en.y + mouthY + floatY - bounce, en.w - 24, 4);
+  
+  // Health bar
+  ctx.fillStyle = "rgba(0,0,0,0.5)";
+  ctx.fillRect(en.x, en.y - 8 + floatY - bounce, en.w, 6);
+  ctx.fillStyle = en.hp > en.maxHp/2 ? "#4CAF50" : "#ff5252";
+  ctx.fillRect(en.x, en.y - 8 + floatY - bounce, (en.hp/en.maxHp)*en.w, 6);
+ });
+
+ // Draw boss with animation
+ if (boss) {
+  const floatY = Math.sin(boss.animPhase) * 10;
+  const pulseScale = 1 + (boss.pulse / 30);
+  
+  ctx.save();
+  ctx.translate(boss.x + boss.w/2, boss.y + boss.h/2 + floatY);
+  ctx.scale(pulseScale, pulseScale);
+  ctx.translate(-(boss.x + boss.w/2), -(boss.y + boss.h/2 + floatY));
+  
+  ctx.drawImage(bossImg, boss.x, boss.y + floatY, boss.w, boss.h);
+  
+  // Boss health bar
+  ctx.fillStyle = "rgba(0,0,0,0.7)";
+  ctx.fillRect(boss.x, boss.y - 20 + floatY, boss.w, 12);
+  const healthPercent = boss.hp / boss.maxHp;
+  const healthColor = healthPercent > 0.6 ? "#ff4d6d" : healthPercent > 0.3 ? "#ff8fa3" : "#ffb3c1";
+  ctx.fillStyle = healthColor;
+  ctx.fillRect(boss.x, boss.y - 20 + floatY, healthPercent * boss.w, 12);
+  
+  // Boss health text
+  ctx.fillStyle = "white";
+  ctx.font = "bold 14px Arial";
+  ctx.textAlign = "center";
+  ctx.fillText(`BOSS: ${boss.hp}/${boss.maxHp}`, boss.x + boss.w/2, boss.y - 25 + floatY);
+  
+  ctx.restore();
+ }
+
+ // Draw player with invulnerability flash
+ if (p.invul % 4 < 2) {
+  ctx.save();
+  ctx.translate(p.x + p.w/2, p.y + p.h/2);
+  ctx.scale(p.dir, 1);
+  // Player shadow
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  ctx.fillRect(-p.w/2 + 5, -p.h/2 + 10, p.w, p.h);
+  // Player sprite
+  ctx.drawImage(playerImg, -p.w/2, -p.h/2, p.w, p.h);
+  ctx.restore();
+ }
+
+ // Draw projectiles
+ ctx.fillStyle = "#fff";
+ world.projectiles.forEach(pr => {
+  ctx.beginPath();
+  ctx.arc(pr.x, pr.y, 6, 0, Math.PI*2);
+  ctx.fill();
+  // Projectile trail
+  ctx.fillStyle = "rgba(255, 77, 109, 0.5)";
+  ctx.beginPath();
+  ctx.arc(pr.x - pr.vx*0.3, pr.y - pr.vy*0.3, 4, 0, Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+ });
+
+ // Draw floating hearts/text
+ world.hearts.forEach(h => {
+  ctx.save();
+  ctx.globalAlpha = h.life / 30;
+  ctx.font = "bold 20px Arial";
+  ctx.textAlign = "center";
+  ctx.fillStyle = h.text.includes("❤️") ? "#ff4d6d" : h.text.startsWith("+") ? "#ffd700" : "#ff5252";
+  ctx.fillText(h.text, h.x, h.y);
+  ctx.restore();
+ });
+
+ ctx.restore();
+ update();
+ requestAnimationFrame(draw);
+}
+
+/* ================= START ================= */
+function startGame() {
+ canvas.width = window.innerWidth;
+ canvas.height = window.innerHeight;
+ overlay.style.display = "none";
+ dareContainer.style.display = "none";
+ initLevel();
+ isPlaying = true;
+ if (audioCtx.state !== "running") audioCtx.resume();
+}
+
+// Handle window resize
+window.addEventListener("resize", () => {
+ canvas.width = window.innerWidth;
+ canvas.height = window.innerHeight;
+});
+
+// Add CSS animation for dare buttons
+const style = document.createElement("style");
+style.textContent = `
+ @keyframes fadeIn {
+  from { opacity: 0; filter: blur(5px); transform: translateY(10px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+ }
+`;
+document.head.appendChild(style);
+
+draw();
+</script>
+</body>
+</html>
